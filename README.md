@@ -12,6 +12,9 @@
 
 Most importantly, `cloudwash` provides the CLI command utility called '`swach`' to fire commands to cleanup the resources on cloud.
 
+For a local, automatically refreshed resource dashboard with batch cleanup, see
+the [dashboard guide](Docs/USER_GUIDE.md#local-dashboard).
+
 cloudwash supports following cloud providers:
 
 | Cloud Providers  | VMs     | NICs    | DISCs   | IMAGEs  | Groups  | OCPs    | PIPs    | Stacks   |

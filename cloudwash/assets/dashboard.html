@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cloudwash dashboard</title>
+  <style>
+    body { font: 16px system-ui, sans-serif; color: #172330; background: #f3f6f7; margin: 0; }
+    main { max-width: 1200px; margin: auto; padding: 1.5rem; }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+    h1 { margin-bottom: .2rem; } h2 { margin-top: 0; text-transform: uppercase; }
+    p { line-height: 1.5; } .muted { color: #52616b; }
+    section, .notice { background: white; border: 1px solid #d6e0e3; border-radius: 8px;
+      margin: 1rem 0; padding: 1rem; }
+    .notice { border-left: 4px solid #007b68; }
+    .error { color: #a11b1b; white-space: pre-wrap; }
+    button { border: 0; border-radius: 4px; background: #007b68; color: white; padding: .6rem .8rem;
+      cursor: pointer; font: inherit; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    button.danger { background: #a62828; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; vertical-align: top; border-bottom: 1px solid #e1e8e9;
+      padding: .7rem; overflow-wrap: anywhere; }
+    th { color: #52616b; font-size: .85rem; }
+    ul { margin: 0; padding-left: 1.1rem; }
+    .table-wrap { overflow-x: auto; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Cloudwash dashboard</h1><p class="muted">Local resource review and cleanup</p></div>
+    <button id="refresh" type="button">Refresh now</button>
+  </header>
+  <p class="notice">Resources are assessed using your configured Cloudwash criteria. Cleanup deletes
+    the entire displayed eligible batch; stop and skip entries are never changed here.</p>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="job" role="status" aria-live="polite"></div>
+  <div id="reports"></div>
+</main>
+<script nonce="__NONCE__">
+  const token = "__TOKEN__";
+  const status = document.getElementById("status");
+  const job = document.getElementById("job");
+  const reports = document.getElementById("reports");
+  const refresh = document.getElementById("refresh");
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function cell(row, value) { row.appendChild(element("td", value)); }
+  function listCell(row, names) {
+    const td = element("td");
+    if (!names || !names.length) td.textContent = "—";
+    else {
+      const ul = element("ul");
+      names.forEach(name => ul.appendChild(element("li", name)));
+      td.appendChild(ul);
+    }
+    row.appendChild(td);
+  }
+  async function post(path, payload) {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: {"Content-Type": "application/json", "X-Cloudwash-Token": token},
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Request failed");
+  }
+  async function cleanup(provider, row, revision) {
+    const location = Object.entries(row.scope).map(([k, v]) => `${k}: ${v}`).join(", ") || "default";
+    const message = `Permanently delete ALL ${row.delete.length} listed ${row.type} in ` +
+      `${provider.toUpperCase()} (${location})?\n\n${row.delete.join("\n")}\n\n` +
+      "This cannot be undone. Eligibility will be checked again.";
+    if (!window.confirm(message)) return;
+    try {
+      await post("/api/cleanup", {provider, scope: row.scope, type: row.type, revision});
+      await update();
+    } catch (error) { status.textContent = error.message; status.className = "error"; }
+  }
+  function render(state) {
+    refresh.disabled = state.busy;
+    status.className = "muted";
+    status.textContent = state.busy ? "Scanning or cleaning resources…" :
+      "Reports refresh automatically while this page is open.";
+    job.replaceChildren();
+    if (state.job) {
+      const box = element("div", undefined, "notice");
+      box.appendChild(element("strong", `Last cleanup: ${state.job.status}`));
+      if (state.job.error) box.appendChild(element("p", state.job.error, "error"));
+      if (state.job.results.length) {
+        const ul = element("ul");
+        state.job.results.forEach(result => ul.appendChild(element(
+          "li", `${result.name}: ${result.status}${result.error ? " — " + result.error : ""}`
+        )));
+        box.appendChild(ul);
+      }
+      job.appendChild(box);
+    }
+    reports.replaceChildren();
+    for (const [provider, report] of Object.entries(state.reports)) {
+      const section = element("section");
+      section.appendChild(element("h2", provider));
+      section.appendChild(element("p", `Last scan: ${new Date(report.scanned_at).toLocaleString()}`, "muted"));
+      if (report.error) section.appendChild(element("p", report.error, "error"));
+      if (!report.rows.length && !report.error) {
+        section.appendChild(element("p", "No configured locations to scan.", "muted"));
+      }
+      if (report.rows.length) {
+        const wrap = element("div", undefined, "table-wrap");
+        const table = element("table");
+        const head = element("tr");
+        ["Location", "Type", "Eligible for deletion", "Stop exceptions", "Skipped", "Action"]
+          .forEach(label => head.appendChild(element("th", label)));
+        const thead = element("thead"); thead.appendChild(head); table.appendChild(thead);
+        const tbody = element("tbody");
+        for (const row of report.rows) {
+          const tr = element("tr");
+          cell(tr, Object.entries(row.scope).map(([k, v]) => `${k}: ${v}`).join(", ") || "Default");
+          cell(tr, row.type || "Connection");
+          if (row.error) {
+            const error = element("td", row.error, "error"); error.colSpan = 4; tr.appendChild(error);
+          } else {
+            listCell(tr, row.delete); listCell(tr, row.stop); listCell(tr, row.skip);
+            const action = element("td");
+            const button = element("button", "Clean batch", "danger");
+            button.disabled = state.busy || !row.delete.length;
+            button.addEventListener("click", () => cleanup(provider, row, state.revision));
+            action.appendChild(button); tr.appendChild(action);
+          }
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody); wrap.appendChild(table); section.appendChild(wrap);
+      }
+      reports.appendChild(section);
+    }
+  }
+  async function update() {
+    try {
+      const response = await fetch("/api/state", {cache: "no-store"});
+      if (!response.ok) throw new Error("Unable to load dashboard state");
+      render(await response.json());
+    } catch (error) { status.className = "error"; status.textContent = error.message; }
+  }
+  refresh.addEventListener("click", async () => {
+    try { await post("/api/refresh", {}); await update(); }
+    catch (error) { status.className = "error"; status.textContent = error.message; }
+  });
+  update();
+  setInterval(update, 3000);
+</script>
+</body>
+</html>

@@ -1,1 +1,2 @@
 include cloudwash/assets/css/*.css
+include cloudwash/assets/dashboard.html
