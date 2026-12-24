@@ -118,3 +118,35 @@ E.g:
 ```
 
 Note: The `--all` flag can be used with all the cloud providers to clean all supported resources.
+
+## Local dashboard
+
+Start the dashboard from the directory containing your Cloudwash configuration:
+
+```shell
+swach web --provider aws --provider azure --provider gce --provider vmware --provider podman
+```
+
+Specify only providers you have configured. Open `http://127.0.0.1:8765` on the same
+machine. Reports refresh while the page is open (every 300 seconds by default);
+use `--interval` to change this or **Refresh now** to scan immediately. Use
+`--port` to select another local port.
+
+The page shows resources eligible for deletion and any stop or skip exceptions.
+Choose **Clean batch** to delete all listed eligible resources for one provider,
+location and type. Review the confirmation carefully: deletion is irreversible.
+Cloudwash checks eligibility again before deleting, refuses a batch if it changed,
+and shows individual request results. A successful request does not necessarily mean
+the provider has completed deletion; check the refreshed report. A cloud resource
+can still change after the check.
+Stop and skip exceptions are displayed but never acted on by the dashboard.
+
+The dashboard supports AWS VMs, discs, NICs, public IPs, images and stacks;
+Azure VMs, discs, NICs, public IPs and images; GCE and VMware VMs; and Podman
+containers. AWS OCP clusters and Azure resource-group cleanup are not supported
+in the dashboard. Use the existing CLI for those operations.
+
+The server is intended for a trusted single-user machine: it binds only to
+127.0.0.1 and does not provide user authentication. Do not expose it through
+a proxy, port forwarding or a shared host. It uses the configured provider
+credentials and permissions of the process that starts it.

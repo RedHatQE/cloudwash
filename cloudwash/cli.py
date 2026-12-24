@@ -51,7 +51,7 @@ def cleanup_providers(ctx, dry, version):
         cloudwash_version = pkg_resources.get_distribution("cloudwash").version
         click.echo(f"Version: {cloudwash_version}")
         click.echo(f"Settings File: {settings.settings_file}")
-    if ctx.invoked_subcommand:
+    if ctx.invoked_subcommand and ctx.invoked_subcommand != "web":
         settings.set('dry_run', dry)
         logger.info(
             f"\n<<<<<<< Running the cleanup script in {'DRY' if dry else 'ACTION'} mode >>>>>>>"
@@ -165,6 +165,26 @@ def rhev(ctx, vms, discs, nics, _all):
 def openstack(ctx, vms, discs, nics, _all):
     validate_provider(ctx.command.name)
     # TODO: Further TO_BE_IMPLEMENTED
+
+
+@cleanup_providers.command(help="Run the local resource dashboard")
+@click.option(
+    "--provider",
+    "providers",
+    type=click.Choice(["aws", "azure", "gce", "vmware", "podman"]),
+    multiple=True,
+    required=True,
+    help="Provider to monitor; repeat for multiple providers.",
+)
+@click.option("--port", type=click.IntRange(1, 65535), default=8765, show_default=True)
+@click.option("--interval", type=click.IntRange(min=30), default=300, show_default=True)
+@click.pass_context
+def web(ctx, providers, port, interval):
+    from cloudwash.web import serve
+
+    if ctx.parent.params["dry"]:
+        raise click.UsageError("The dashboard cannot be run with --dry.")
+    serve(tuple(dict.fromkeys(providers)), port, interval)
 
 
 if __name__ == "__main__":
